@@ -20,7 +20,7 @@ Every site deploys the same way, and only after CI is green: [`deploy.yml`](.git
 
 - **Production:** CI passed on a push to main and the commit is still main's head. One deploy at a time per site, and a run overtaken while it queued cancels itself. With `paths`, a site in a monorepo deploys only when something since its last successful deploy touches it.
 - **Previews:** off unless the caller sets `previews: true`, and then only for a same-repo PR with the `preview` label, once CI is green on its head.
-- **Credentials:** loaded from the caller's 1Password Environment (`op-env/`), never stored in GitHub except the service account token. `worker-secrets` re-applies a Worker's runtime secrets from the same Environment (`worker-secrets/`).
+- **Credentials:** loaded from the caller's 1Password Environment (`op-env/`), never stored in GitHub except the service account token. `worker-secrets` re-applies a Worker's runtime secrets from the same Environment (`worker-secrets/`). jrvs-works repos use the `jrvs-works-ci` Environment; SRD-town's repos use `srd-town-ci`.
 - **After the deploy:** an optional `health-url` must answer, and an optional `release` prefix tags the commit `<prefix>YYYY.MM.DD` with a GitHub release.
 
 With `paths`, give each site its own `environment`: the last deploy is looked up per environment. Re-running a Deploy run deploys whatever changed.
