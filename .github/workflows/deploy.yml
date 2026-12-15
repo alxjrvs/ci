@@ -16,7 +16,7 @@
 #
 # The build and deploy commands get TARGET (production|preview), SHA, BRANCH
 # (the default branch, or a preview's PR branch) and, for previews, PR. Credentials come from the caller's 1Password Environment
-# (jrvs-works-ci for jrvs-works repos, srd-town-ci for SRD-town's), loaded with its
+# (jrvs-works-ci for jrvs-works repos, kith-town-ci for kith-town's), loaded with its
 # OP_SERVICE_ACCOUNT_TOKEN secret; a missing one is a red run, never a silent
 # skip. There is no manual trigger: nothing deploys without green CI. To
 # redeploy, re-run the last green Deploy run.
