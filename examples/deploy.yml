@@ -6,7 +6,7 @@
 # Needs the OP_SERVICE_ACCOUNT_TOKEN secret and the OP_ENVIRONMENT_ID variable
 # (org-wide in jrvs-works), and a "production" environment (plus "preview" for
 # previews). OP_ENVIRONMENT_ID names the org's 1Password Environment:
-# jrvs-works-ci for jrvs-works repos, srd-town-ci for SRD-town's.
+# jrvs-works-ci for jrvs-works repos, kith-town-ci for kith-town's.
 name: Deploy
 
 on:
