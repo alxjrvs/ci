@@ -1,0 +1,116 @@
+# Reusable "Notify red": posts one Slack message when a watched workflow goes
+# red on main, and nothing when it passes. Call it from a workflow that runs
+# on `workflow_run` (copy examples/notify-red.yml): GitHub's Slack app can't
+# filter by result, so it would post every green run too.
+#
+# The webhook is SLACK_ALERTS_WEBHOOK_URL in the caller's 1Password
+# Environment. Without it, or without 1Password, the job warns and stays green:
+# a broken alert must not add a second red run.
+name: Notify red
+
+on:
+  workflow_call:
+    inputs:
+      op-environment-id:
+        description: The caller's 1Password Environment id (its OP_ENVIRONMENT_ID variable).
+        type: string
+        required: true
+      webhook-key:
+        description: The Environment variable that holds the Slack incoming webhook URL.
+        type: string
+        default: SLACK_ALERTS_WEBHOOK_URL
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
+
+# The job reads the event, asks whether the commit is on main, and calls Slack.
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Notify red
+    # Only main's own runs: a PR's red runs belong to its author, not the
+    # channel. CI runs on push; a deploy runs on workflow_run (after CI).
+    # failure and timed_out are red; cancelled and skipped (a superseded run, a
+    # deploy gate skipping) are not.
+    if: >-
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      (github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'workflow_run') &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A run started by workflow_run (a deploy) reports main as its branch even
+      # when it deployed a PR preview, so only alert for a commit main contains.
+      - name: On main?
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" != workflow_run ]; then echo "on=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$MAIN" --jq .status 2>/dev/null || echo unknown)
+          case "$status" in
+            identical|ahead) echo "on=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "on=false" >> "$GITHUB_OUTPUT"; echo "$SHA is not on $MAIN ($status): a preview, not main." ;;
+          esac
+      - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+        if: steps.main.outputs.on == 'true'
+        # A broken alert warns; it must not add a second red run.
+        continue-on-error: true
+      - name: Load the webhook from 1Password
+        if: steps.main.outputs.on == 'true'
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          OP_ENVIRONMENT_ID: ${{ inputs.op-environment-id }}
+          KEY: ${{ inputs.webhook-key }}
+        run: |
+          if [ -z "$OP_SERVICE_ACCOUNT_TOKEN" ] || [ -z "$OP_ENVIRONMENT_ID" ]; then
+            echo "::warning title=Notify red::OP_SERVICE_ACCOUNT_TOKEN or the Environment id isn't set, so the webhook can't load."
+            exit 0
+          fi
+          if ! command -v op >/dev/null; then
+            echo "::warning title=Notify red::The 1Password CLI didn't install, so the webhook can't load."
+            exit 0
+          fi
+          # shellcheck disable=SC2016 # the inner script expands, not this one
+          if ! op run --no-masking --environment "$OP_ENVIRONMENT_ID" -- bash -c '
+            v="${!KEY-}"
+            [ -n "$v" ] || exit 0
+            echo "::add-mask::$v"
+            printf "WEBHOOK=%s\n" "$v" >> "$GITHUB_ENV"'; then
+            echo "::warning title=Notify red::1Password didn't answer, so the webhook can't load."
+          fi
+      - name: Post to Slack
+        if: steps.main.outputs.on == 'true'
+        env:
+          # Event fields reach the script as variables, never inline ${{ }}: a
+          # commit message is untrusted text and would otherwise run as shell.
+          KEY: ${{ inputs.webhook-key }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          MESSAGE: ${{ github.event.workflow_run.head_commit.message }}
+          AUTHOR: ${{ github.event.workflow_run.head_commit.author.name }}
+        run: |
+          if [ -z "${WEBHOOK-}" ]; then
+            echo "::warning title=Notify red::$KEY isn't in the 1Password Environment, so nobody was told $WORKFLOW went red."
+            exit 0
+          fi
+          # jq builds the JSON, so quotes and newlines can't break it, and
+          # escapes &, < and > as Slack's mrkdwn requires.
+          payload=$(jq -n \
+            --arg repo "$GITHUB_REPOSITORY" --arg workflow "$WORKFLOW" \
+            --arg conclusion "$CONCLUSION" --arg url "$RUN_URL" --arg sha "${SHA:0:7}" \
+            --arg title "${MESSAGE%%$'\n'*}" --arg author "$AUTHOR" '
+            def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+            {text: ":red_circle: \($repo | esc): \($workflow | esc) \($conclusion) on main\n\($title | esc) (`\($sha)`) by \($author | esc)\n<\($url)|View the run>"}')
+          # --fail turns a rejected webhook into a red run, so a broken alert is seen.
+          curl --silent --show-error --fail --max-time 30 \
+            -H 'Content-Type: application/json' --data "$payload" "$WEBHOOK"

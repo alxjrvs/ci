@@ -29,7 +29,8 @@ runs:
         BEFORE: ${{ github.event.before }}
         CHECK: ${{ inputs.check-name }}
         STAMP: ${{ github.action_path }}/../bin/review-stamp.mjs
-      run: |
+      # Only commit SHAs reach GITHUB_ENV here: no attacker-chosen text.
+      run: | # zizmor: ignore[github-env]
         set -euo pipefail
         if [ "$EVENT" = pull_request ]; then
           echo "AUDIT_MODE=--base $PR_BASE" >> "$GITHUB_ENV"

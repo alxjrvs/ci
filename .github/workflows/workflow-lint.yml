@@ -1,0 +1,43 @@
+# Reusable "Workflow lint" check (Tests/Linting): actionlint checks every
+# workflow's syntax and shellchecks its `run:` scripts; zizmor audits the
+# workflows and composite actions for CI security smells (unpinned actions,
+# template injection, persisted credentials). zizmor reads the caller's
+# .github/zizmor.yml when there is one. Offline audits only, so a result never
+# depends on the advisory feed.
+name: Workflow lint
+
+on:
+  workflow_call:
+    inputs:
+      zizmor-version:
+        type: string
+        default: 1.20.0
+      min-severity:
+        description: zizmor's lowest severity that fails the check (unknown, informational, low, medium, high).
+        type: string
+        default: unknown
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: ${{ inputs.zizmor-version }}
+          min-severity: ${{ inputs.min-severity }}
+          online-audits: false
+          # Inline annotations, not a SARIF upload, so it never collides with a
+          # repo's own code scanning.
+          advanced-security: false
+          annotations: true

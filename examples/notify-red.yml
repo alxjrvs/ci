@@ -1,0 +1,20 @@
+# Copy to .github/workflows/notify-red.yml. Posts to Slack when a workflow
+# below goes red on main. Like every workflow_run trigger, it is read from the
+# default branch: it does nothing until merged.
+name: Notify red
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] reads event fields as data, runs no PR code
+    workflows: [Required, Deploy] # this repo's workflow names
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    uses: jrvs-works/ci/.github/workflows/notify-red.yml@v1
+    with:
+      op-environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

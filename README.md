@@ -1,12 +1,15 @@
 # jrvs-works/ci
 
-Shared CI for JRVS.works and friends (RANDSUM included): three required checks every repo runs the same way, and one deploy.
+Shared CI for JRVS.works and friends (RANDSUM included): generic dev tooling any Bun repo can use, organised around three best practices. Anything specific to SRD.town sites lives in SRD-town/srdtown instead.
 
-| Check | What it proves | Where it runs |
-| --- | --- | --- |
-| **Test** | `bun install --frozen-lockfile`, then the repo's own check command (default `bun run check`) | `test.yml` |
-| **Audit** | `bun audit` finds no high or critical advisory that this change adds. Advisories already on main never block an unrelated PR; a weekly run reports everything as "Audit (full)" | `audit.yml`, `audit/` action |
-| **Review** | Every new commit carries a passing Claude review stamp for its exact diff | `review.yml`, `review/` action |
+| Practice | Check | What it proves | Where it runs |
+| --- | --- | --- | --- |
+| **Tests and linting** | **Test** | `bun install --frozen-lockfile`, then the repo's own check command (default `bun run check`) | `test.yml` |
+| | Workflow lint (optional) | actionlint and zizmor find nothing in `.github/` | `workflow-lint.yml` |
+| **Audit** | **Audit** | `bun audit` finds no high or critical advisory that this change adds. Advisories already on main never block an unrelated PR; a weekly run reports everything as "Audit (full)" | `audit.yml`, `audit/` action |
+| **Review** | **Review** | Every new commit carries a passing Claude review stamp for its exact diff | `review.yml`, `review/` action |
+
+Around them: one [deploy](#deploy), a [red-main alert](#red-main-alert), a [Bun setup action](#bun-setup) and a [shared baseline config](#baseline-config).
 
 ## Adopt it
 
@@ -28,6 +31,42 @@ With `paths`, give each site its own `environment`: the last deploy is looked up
 The workflow uses its own actions at `@v1`, so move the `v1` tag right after a change to them merges.
 
 The build and deploy commands get `TARGET` (`production` or `preview`), `SHA`, `BRANCH` (main, or a preview's PR branch) and, for a preview, `PR`.
+
+## Bun setup
+
+`jrvs-works/ci/setup-bun@v1` sets up the repo's Bun (`.bun-version`, else `packageManager` in package.json), optionally Node, restores Bun's cache and runs `bun install --frozen-lockfile`. Inputs: `bun-version` (the fallback, default `latest`), `node-version`, `cache: 'false'`, `install: 'false'`, `working-directory`; output `bun-version`. Use it in a repo's own workflows instead of a local copy. Every repo keeps a `.bun-version`.
+
+## Red-main alert
+
+[`notify-red.yml`](.github/workflows/notify-red.yml) posts one Slack message when a watched workflow goes red on main, and nothing when it passes. Copy [`examples/notify-red.yml`](examples/notify-red.yml) and list the workflows to watch. The webhook is `SLACK_ALERTS_WEBHOOK_URL` in the repo's 1Password Environment; without it the job warns and stays green.
+
+## Workflow lint
+
+[`workflow-lint.yml`](.github/workflows/workflow-lint.yml) runs actionlint and zizmor over `.github/`. zizmor reads the repo's `.github/zizmor.yml`; the usual one pins every action by commit except this repo's, which follow `v1`:
+
+```yaml
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        'jrvs-works/*': ref-pin
+        '*': hash-pin
+```
+
+Call it from the Required workflow as a `lint` job. It is optional: require it only once the repo is clean.
+
+## Baseline config
+
+The package also ships the formatter and compiler settings every repo shares. A repo extends them and keeps its own choices (semicolons, trailing commas, extra strictness) on top:
+
+```jsonc
+// biome.json
+{ "extends": ["jrvs-works-ci/biome"] }
+// tsconfig.json
+{ "extends": "jrvs-works-ci/tsconfig" }
+```
+
+The Biome base sets two-space indents, a 100-column line, LF endings and single quotes. The TypeScript base sets `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, bundler resolution and `noEmit`.
 
 ## The review stamp
 
