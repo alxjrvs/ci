@@ -53,7 +53,7 @@ rules:
         '*': hash-pin
 ```
 
-Call it from the Required workflow as a `lint` job. It is optional: require it only once the repo is clean.
+Copy [`examples/workflow-lint.yml`](examples/workflow-lint.yml): it runs in a workflow of its own, so a finding never turns CI red and holds back a deploy. It is optional: require it only once the repo is clean.
 
 ## Baseline config
 
