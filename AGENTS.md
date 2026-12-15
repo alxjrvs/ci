@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Shared CI for JRVS.works (a personal software factory: the dev suite, of which this repo is part), organised around Tests/linting, Audit and Review: reusable workflows (`.github/workflows/`), composite actions (`review/`, `audit/`, `setup-bun/`, `op-env/`, `worker-secrets/`), the baseline Biome and TypeScript config (`config/`) and the zero-dependency scripts they run (`bin/`).
+Shared CI for JRVS.works projects (part of the `jrvs-works` org, the owner's personal software factory), organised around Tests/linting, Audit and Review: reusable workflows (`.github/workflows/`), composite actions (`review/`, `audit/`, `setup-bun/`, `op-env/`, `worker-secrets/`), the baseline Biome and TypeScript config (`config/`) and the zero-dependency scripts they run (`bin/`).
 
 - Generic tooling only: anything any Bun repo could use. SRD.town-specific pieces belong in SRD-town/srdtown.
 - The scripts run under Node >= 20 and Bun, with no dependencies. Keep it that way: they run from other repos' runners and from `node_modules`.
