@@ -78,6 +78,7 @@ jobs:
             echo "::warning title=Notify red::The 1Password CLI didn't install, so the webhook can't load."
             exit 0
           fi
+          # shellcheck disable=SC2016 # the inner script expands, not this one
           if ! op run --no-masking --environment "$OP_ENVIRONMENT_ID" -- bash -c '
             v="${!KEY-}"
             [ -n "$v" ] || exit 0
