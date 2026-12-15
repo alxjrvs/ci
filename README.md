@@ -1,6 +1,6 @@
 # jrvs-works/ci
 
-Shared CI for JRVS.works and friends (RANDSUM included): generic dev tooling any Bun repo can use, organised around three best practices. Anything specific to SRD.town sites lives in SRD-town/srdtown instead.
+Shared CI for JRVS.works, a personal software factory, and friends (RANDSUM included): generic dev tooling any Bun repo can use, organised around three best practices. Anything specific to SRD.town sites lives in SRD-town/srdtown instead.
 
 | Practice | Check | What it proves | Where it runs |
 | --- | --- | --- | --- |
