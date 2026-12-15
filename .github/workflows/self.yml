@@ -26,3 +26,5 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./review
+  lint:
+    uses: ./.github/workflows/workflow-lint.yml

@@ -10,7 +10,7 @@
 name: Deploy
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only main's and labelled same-repo runs act
     workflows: [CI]
     types: [completed]
     # Drop this filter only with previews: they need CI runs on PR branches.

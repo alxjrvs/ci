@@ -9,9 +9,19 @@
     "review-stamp": "bin/review-stamp.mjs",
     "audit-new": "bin/audit-new.mjs"
   },
-  "files": ["bin"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "bin",
+    "config"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "bun test"
+  },
+  "exports": {
+    "./biome": "./config/biome.json",
+    "./tsconfig": "./config/tsconfig.json",
+    "./package.json": "./package.json"
   }
 }
