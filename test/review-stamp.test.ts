@@ -62,6 +62,42 @@ describe('review-stamp', () => {
     expect(stamp('check', base, 'HEAD').code).toBe(0)
   })
 
+  test('a binary file\'s stamp holds in any clone, however git shortens blob names', () => {
+    const { dir, git, stamp } = repo()
+    const base = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '-b', 'feature')
+    writeFileSync(join(dir, 'icon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]))
+    git('add', '.')
+    git('commit', '-q', '-m', 'icon\n\nRefs: #1')
+    expect(stamp('stamp', 'pass', '--base', 'main').code).toBe(0)
+    // CI's clone has more objects than the author's, so git shows longer blob names there.
+    git('config', 'core.abbrev', '12')
+    expect(stamp('check', base, 'HEAD').code).toBe(0)
+  })
+
+  test('a stamp made before --full-index still passes, binary or text', () => {
+    const { dir, git, stamp } = repo()
+    const base = git('rev-parse', 'HEAD')
+    writeFileSync(join(dir, 'a.txt'), 'two\n')
+    writeFileSync(join(dir, 'icon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]))
+    git('add', '.')
+    git('commit', '-q', '-m', 'both\n\nRefs: #1')
+    // The old ID, as an author's clone that shortened blob names to 9 characters computed it.
+    const diff = git('diff-tree', '-p', '-U0', '--root', '--no-color', '--abbrev=9', 'HEAD')
+    const old = execFileSync('git', ['patch-id', '--verbatim'], { cwd: dir, input: `${diff}\n`, encoding: 'utf8' }).split(/\s+/)[0]
+    git('commit', '-q', '--amend', '--no-edit', '--trailer', `Agent-Reviewed: ${old} pass`)
+    expect(stamp('check', base, 'HEAD').code).toBe(0)
+  })
+
+  test('--full-index leaves a text change\'s ID as it was', () => {
+    const { dir, git, stamp } = repo()
+    writeFileSync(join(dir, 'a.txt'), 'two\n')
+    git('commit', '-q', '-am', 'text\n\nRefs: #1')
+    const diff = git('diff-tree', '-p', '-U0', '--root', '--no-color', 'HEAD')
+    const old = execFileSync('git', ['patch-id', '--verbatim'], { cwd: dir, input: `${diff}\n`, encoding: 'utf8' }).split(/\s+/)[0]
+    expect(stamp('id').out.trim()).toBe(old)
+  })
+
   test('a reusable workflow\'s check run counts as the check', () => {
     expect(isCheck('Review', 'Review')).toBe(true)
     expect(isCheck('review / Review', 'Review')).toBe(true)
