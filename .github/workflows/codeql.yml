@@ -1,0 +1,56 @@
+# Reusable "CodeQL" check (Audit): GitHub's static security analysis of the
+# repo's code, uploaded to its code scanning alerts.
+#
+# Call it on push to main, on every pull_request and weekly (copy
+# examples/codeql.yml). Leave the caller's `pull_request` trigger unfiltered,
+# by branch and by path: a ruleset's code_scanning rule waits for results on
+# every PR, and a run that never starts never uploads any.
+#
+# Code scanning is free on public repos only. The caller grants
+# `security-events: write` (the upload) and `actions: read`.
+name: CodeQL
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        description: One CodeQL language (javascript-typescript, actions, python...). Call once per language.
+        type: string
+        default: javascript-typescript
+      queries:
+        description: The query suite. security-extended leaves quality findings to the linter.
+        type: string
+        default: security-extended
+      config:
+        description: A CodeQL config file's YAML, such as a paths-ignore list.
+        type: string
+        default: ''
+      timeout-minutes:
+        type: number
+        default: 20
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: CodeQL
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ inputs.language }}
+          # Every language this is meant for is interpreted: nothing to build.
+          build-mode: none
+          queries: ${{ inputs.queries }}
+          config: ${{ inputs.config }}
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ inputs.language }}

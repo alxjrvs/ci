@@ -1,0 +1,19 @@
+# Copy to .github/workflows/pr-title.yml. Its own workflow, because CI does not
+# run on `edited`. Require "pr-title / PR title" on main.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    uses: jrvs-works/ci/.github/workflows/pr-title.yml@v1
+    # with:
+    #   scope: required

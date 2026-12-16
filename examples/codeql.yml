@@ -1,0 +1,28 @@
+# Copy to .github/workflows/codeql.yml (public repos only). Leave
+# pull_request unfiltered: a code_scanning rule waits for results on every PR.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '30 5 * * 1' # weekly, for newly published queries
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: jrvs-works/ci/.github/workflows/codeql.yml@v1
+    # with:
+    #   config: |
+    #     paths-ignore:
+    #       - '**/__tests__/**'

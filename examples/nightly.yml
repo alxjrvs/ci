@@ -1,0 +1,25 @@
+# Copy to .github/workflows/nightly.yml. Runs a slow suite on main once a day
+# and keeps one issue open while it fails.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    permissions:
+      contents: read
+      issues: write
+    uses: jrvs-works/ci/.github/workflows/nightly.yml@v1
+    with:
+      run: bun run e2e
+      playwright: true
+      # artifact-path: apps/web/playwright-report/
