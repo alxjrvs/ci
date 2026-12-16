@@ -57,6 +57,7 @@ jobs:
       - uses: jrvs-works/ci/setup-bun@v1
         with:
           cache: 'false'
+          working-directory: ${{ inputs.working-directory }}
       - name: Install Playwright's Chromium
         if: inputs.playwright
         run: bunx playwright install --with-deps chromium
