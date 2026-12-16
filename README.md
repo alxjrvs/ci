@@ -12,7 +12,7 @@ Shared CI for JRVS.works projects and friends (RANDSUM included), part of the `j
 | | CodeQL | GitHub's security analysis finds nothing on the code (public repos) | `codeql.yml` |
 | **Review** | **Review** | Every new commit carries a passing Claude review stamp for its exact diff | `review.yml`, `review/` action |
 
-Every repo runs the same set: the three required checks, plus [PR title](#pr-title), [CodeQL](#codeql), a [red-main alert](#red-main-alert) and, where it has a slow suite, a [nightly run](#nightly). Around them: one [deploy](#deploy), a [Bun setup action](#bun-setup) and a [shared baseline config](#baseline-config).
+Every repo runs the same set: the three required checks, plus [PR title](#pr-title), [CodeQL](#codeql), a [red-main alert](#red-main-alert) and, where it has a slow suite, a [nightly run](#nightly). Around them: one [deploy](#deploy), a [Bun setup action](#bun-setup), a [Playwright preset](#playwright) and a [shared baseline config](#baseline-config).
 
 ## Adopt it
 
@@ -82,6 +82,26 @@ rules:
 ```
 
 Copy [`examples/workflow-lint.yml`](examples/workflow-lint.yml): it runs in a workflow of its own, so a finding never turns CI red and holds back a deploy. It is optional: require it only once the repo is clean.
+
+## Playwright
+
+One preset for every site's browser tests, plus the screenshot and accessibility tools around it. `@playwright/test` and `axe-core` stay the repo's own (optional peers), so their versions are the repo's choice.
+
+- **Config:** `sitePreset` from `jrvs-works-ci/playwright` sets what the suites share: specs are `e2e/*.e2e.ts`, a desktop and a Pixel 7 project, a flake fails CI (`failOnFlakyTests`), service workers blocked, CSP bypassed, the built site in CI and the dev server locally, `E2E_BASE_URL` for a deployed origin. `overrides` replaces any of it.
+
+  ```ts
+  import { defineConfig } from '@playwright/test'
+  import { sitePreset } from 'jrvs-works-ci/playwright'
+  export default defineConfig(sitePreset({ port: 4399, dev: 'bunx astro dev --port 4399', ci: 'bunx wrangler dev --port 4399' }))
+  ```
+
+- **Accessibility:** `jrvs-works-ci/playwright/axe` runs axe-core with WCAG 2.2 AA and best practice. `axeScan(page)` returns one line per violation; `scanPages({ browser, baseURL, pages })` opens each page at a desktop and as a Pixel 7 and returns `violations`, which a spec holds to `[]`. A scan that throws counts as a violation. `settled` waits for a site's own loading states.
+- **`shot`:** `bunx shot /path --width phone|column|page` prints the path of a full-page PNG (in `.shots/`), for an agent with no browser preview. A site names its server once: `"shot": "shot --base http://localhost:4399 --serve 'bunx astro dev --port 4399'"`; shot reuses a server that answers, or starts that one and stops it after.
+- **`gallery`:** `bunx gallery --pages gallery.json` shoots every listed page at 1440×900 and 390×844 and writes `index.html` beside them (`.gallery/`). Failed pages are listed first and the run exits 1.
+- **Browser:** `jrvs-works-ci/playwright/browser` launches Playwright's Chromium, or the cloud sandbox's `/opt/pw-browsers/chromium` when that is not installed (`SHOT_CHROME_PATH` overrides both).
+- **CI:** `jrvs-works/ci/playwright@v1` restores or installs the Chromium (`browser: shell` for specs, `full` for shot and gallery), cached per lockfile.
+
+Keep `.shots/` and `.gallery/` in `.gitignore`.
 
 ## Baseline config
 

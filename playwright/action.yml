@@ -1,0 +1,35 @@
+name: Set up Playwright
+description: Restore or install the Playwright Chromium a repo's specs and shots launch
+
+# One browser install for every workflow, cached per Playwright version
+# (the lockfile's hash). The specs launch Chromium headless, which is
+# Playwright's chromium-headless-shell: `shell` installs only that, about
+# half the download. `full` adds the headed Chromium, which shot and gallery
+# launch. Each has its own cache key. ubuntu-latest needs no --with-deps.
+inputs:
+  browser:
+    description: '`shell` (headless only) or `full`'
+    default: shell
+  working-directory:
+    description: Where the repo's Playwright is installed
+    default: .
+runs:
+  using: composite
+  steps:
+    - name: Cache Playwright browsers
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ inputs.browser }}-${{ hashFiles('**/bun.lock') }}
+
+    - name: Install Playwright Chromium
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BROWSER: ${{ inputs.browser }}
+      run: |
+        case "$BROWSER" in
+          shell) bunx playwright install chromium --only-shell ;;
+          full) bunx playwright install chromium ;;
+          *) echo "::error::browser must be shell or full, not '$BROWSER'"; exit 1 ;;
+        esac
