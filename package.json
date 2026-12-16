@@ -2,16 +2,19 @@
   "name": "jrvs-works-ci",
   "version": "1.0.0",
   "private": true,
-  "description": "Shared CI for JRVS.works: Test, Audit and the Claude review stamp",
+  "description": "Shared CI for JRVS.works: Test, Audit, the Claude review stamp and a Playwright preset",
   "license": "MIT",
   "type": "module",
   "bin": {
     "review-stamp": "bin/review-stamp.mjs",
-    "audit-new": "bin/audit-new.mjs"
+    "audit-new": "bin/audit-new.mjs",
+    "shot": "bin/shot.mjs",
+    "gallery": "bin/gallery.mjs"
   },
   "files": [
     "bin",
-    "config"
+    "config",
+    "playwright"
   ],
   "engines": {
     "node": ">=20"
@@ -22,6 +25,30 @@
   "exports": {
     "./biome": "./config/biome.json",
     "./tsconfig": "./config/tsconfig.json",
+    "./playwright": {
+      "types": "./playwright/index.d.ts",
+      "default": "./playwright/index.mjs"
+    },
+    "./playwright/axe": {
+      "types": "./playwright/axe.d.ts",
+      "default": "./playwright/axe.mjs"
+    },
+    "./playwright/browser": {
+      "types": "./playwright/browser.d.ts",
+      "default": "./playwright/browser.mjs"
+    },
     "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.50",
+    "axe-core": ">=4.10"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    },
+    "axe-core": {
+      "optional": true
+    }
   }
 }
