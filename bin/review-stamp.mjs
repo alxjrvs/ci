@@ -14,10 +14,12 @@
  * `stamp` adds an `Agent-Reviewed: <id> <pass|fail>` trailer to every commit between
  * <base> (default: the remote's default branch) and HEAD, rewriting only their
  * messages. The ID hashes the commit's changed lines alone
- * (`git diff-tree -U0 | git patch-id --verbatim`), so it survives a rebase
+ * (`git diff-tree -U0 --full-index | git patch-id --verbatim`), so it survives a rebase
  * whose only effect is to move or surround those lines, and breaks when a
  * changed line does, whitespace included. Edit a commit after the review and
- * its stamp no longer matches: review and stamp again. The same lines changed
+ * its stamp no longer matches: review and stamp again. `--full-index` keeps a
+ * binary file's ID the same in every clone; stamps made before it still pass
+ * (`legacyReviewIds`). The same lines changed
  * the same way elsewhere in a file share an ID: the stamp says the step ran on
  * this change, not where.
  *
@@ -105,7 +107,26 @@ function patchId(diff, cwd) {
  * @param {string} [cwd]
  */
 export function reviewId(commit, cwd) {
-  return patchId(git(["diff-tree", "-p", "-U0", "--root", "--no-color", commit], { cwd }), cwd) || "empty";
+  return patchId(git(["diff-tree", "-p", "-U0", "--root", "--no-color", "--full-index", commit], { cwd }), cwd) || "empty";
+}
+
+/**
+ * The IDs stamps made before `--full-index` may carry for this commit. A binary
+ * file's diff is only its `index` line, and git shortens those blob names to a
+ * length that grows with the clone's object count, so the old ID of a commit
+ * that touches a binary file differed between a local clone and CI's. Text
+ * diffs never depended on it. A stamp matching any of these still passes.
+ * @param {string} commit
+ * @param {string} [cwd]
+ * @returns {string[]}
+ */
+export function legacyReviewIds(commit, cwd) {
+  const args = ["diff-tree", "-p", "-U0", "--root", "--no-color"];
+  const diff = git([...args, commit], { cwd });
+  const ids = [patchId(diff, cwd)];
+  if (!diff.includes("\nBinary files ")) return ids;
+  for (let abbrev = 7; abbrev <= 16; abbrev++) ids.push(patchId(git([...args, `--abbrev=${abbrev}`, commit], { cwd }), cwd));
+  return ids;
 }
 
 /**
@@ -116,7 +137,7 @@ export function reviewId(commit, cwd) {
 export function revertIdOf(commit, cwd) {
   const parents = parentsOf(commit, cwd);
   if (parents.length !== 1) return "";
-  return patchId(git(["diff-tree", "-p", "-U0", "--no-color", commit, /** @type {string} */ (parents[0])], { cwd }), cwd);
+  return patchId(git(["diff-tree", "-p", "-U0", "--no-color", "--full-index", commit, /** @type {string} */ (parents[0])], { cwd }), cwd);
 }
 
 /**
@@ -315,7 +336,8 @@ export function checkRange(base, head, cwd, { prReview = githubPrReview, warn = 
     const [author = "", committerEmail = "", subject = ""] = git(["log", "-1", "--format=%an%n%ce%n%s", commit], { cwd }).split("\n");
     const id = reviewId(commit, cwd);
     const stamp = parseStamp(stampOf(commit, cwd));
-    return { commit, author, committerEmail, subject, id, stamp, stamped: stamp.id === id && stamp.result === "pass", merge: parentsOf(commit, cwd).length > 1 };
+    const matches = stamp.id === id || (!!stamp.id && legacyReviewIds(commit, cwd).includes(stamp.id));
+    return { commit, author, committerEmail, subject, id, stamp, matches, stamped: matches && stamp.result === "pass", merge: parentsOf(commit, cwd).length > 1 };
   });
 
   // A pure revert needs no stamp, and clears the commit it undoes. It must name
@@ -346,7 +368,7 @@ export function checkRange(base, head, cwd, { prReview = githubPrReview, warn = 
     if (!c.stamped && !vouched.has(c.commit)) {
       const why = c.committerEmail === GITHUB_COMMITTER ? prReview(c.commit)
         : !c.stamp.id ? "no review stamp"
-        : c.stamp.id !== c.id ? "changed after its review: the stamp is for a different diff"
+        : !c.matches ? "changed after its review: the stamp is for a different diff"
         : c.stamp.result === "fail" ? "its review failed: fix the findings, review again, and stamp pass"
         : "its stamp records no review result: review again, then stamp pass or fail";
       if (why) problems.push({ ...report, problem: why });
