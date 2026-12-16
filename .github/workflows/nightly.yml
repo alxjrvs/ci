@@ -1,0 +1,91 @@
+# Reusable "Nightly" run (Tests/Linting): a slow suite, such as end-to-end
+# tests, run once a day on main instead of gating every PR. It keeps one open
+# issue while main fails it and closes that issue on the next green run, so a
+# failure is seen without a webhook or a secret.
+#
+# Call it on a schedule and workflow_dispatch (copy examples/nightly.yml). The
+# caller grants `issues: write`. A repo whose nightly needs several jobs of its
+# own runs them, then reports with the `nightly-report` action.
+name: Nightly
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The command to run, such as `bun run e2e`.
+        type: string
+        required: true
+      working-directory:
+        type: string
+        default: .
+      playwright:
+        description: Install Playwright's Chromium (with its system packages) first.
+        type: boolean
+        default: false
+      artifact-path:
+        description: A path to upload when the run fails, such as a Playwright report. Empty to skip.
+        type: string
+        default: ''
+      timeout-minutes:
+        type: number
+        default: 40
+      branch:
+        description: The branch whose verdict opens and closes the issue.
+        type: string
+        default: main
+      label:
+        description: The label of the tracking issue.
+        type: string
+        default: nightly-failure
+
+permissions: {}
+
+jobs:
+  nightly:
+    name: Nightly
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jrvs-works/ci/setup-bun@v1
+        with:
+          cache: 'false'
+      - name: Install Playwright's Chromium
+        if: inputs.playwright
+        run: bunx playwright install --with-deps chromium
+      - name: Run
+        env:
+          RUN: ${{ inputs.run }}
+        run: bash -c "$RUN"
+      - name: Upload what the failure left
+        if: failure() && inputs.artifact-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-failure
+          path: ${{ inputs.artifact-path }}
+          retention-days: 7
+
+  report:
+    name: Report
+    needs: [nightly]
+    # Only main's verdict opens or closes the issue: a branch dispatch is
+    # someone trying something. A cancelled run is a person's act, not a
+    # regression. (A schedule's event carries no repository, so the branch is
+    # an input.)
+    if: always() && !cancelled() && github.ref_name == inputs.branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: jrvs-works/ci/nightly-report@v1
+        with:
+          results: ${{ toJSON(needs) }}
+          label: ${{ inputs.label }}

@@ -1,0 +1,54 @@
+name: Nightly report
+description: Keeps one open issue while a scheduled run fails on main, comments on it each failing night, and closes it on the next green run.
+inputs:
+  results:
+    description: The jobs to judge, as `toJSON(needs)`. Anything but success is a failure.
+    required: true
+  label:
+    description: The tracking issue's label.
+    default: nightly-failure
+  title:
+    description: The tracking issue's title.
+    default: Nightly run failing
+runs:
+  using: composite
+  steps:
+    - name: Open, update or close the tracking issue
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        RESULTS: ${{ inputs.results }}
+        LABEL: ${{ inputs.label }}
+        TITLE: ${{ inputs.title }}
+      with:
+        script: |
+          const { RESULTS, LABEL: label, TITLE: title } = process.env
+          const { owner, repo } = context.repo
+          const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`
+          const results = Object.entries(JSON.parse(RESULTS)).map(([job, { result }]) => [job, result])
+          if (results.length === 0) throw new Error('results names no job: pass toJSON(needs)')
+          // A timed-out job reports `cancelled`, and a job skipped by a broken
+          // upstream reports `skipped`: both are failures here.
+          const broken = results.filter(([, result]) => result !== 'success')
+          const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', labels: label })
+
+          if (broken.length === 0) {
+            for (const issue of open) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `Passed again: closing. Run: ${runUrl}` })
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed' })
+            }
+            return
+          }
+
+          // Every job gets a line, so the issue names its cause.
+          const body = [
+            `\`${context.workflow}\` did not pass on \`${context.ref}\`.`,
+            '',
+            ...results.map(([job, result]) => `- \`${job}\`: **${result}**${result === 'cancelled' ? ' (probably its timeout: a hang, not a failed assertion)' : ''}`),
+            '',
+            `Run: ${runUrl}`
+          ].join('\n')
+          if (open.length > 0) {
+            await github.rest.issues.createComment({ owner, repo, issue_number: open[0].number, body })
+          } else {
+            await github.rest.issues.create({ owner, repo, title, body, labels: [label] })
+          }

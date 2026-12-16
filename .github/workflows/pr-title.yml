@@ -1,0 +1,71 @@
+# Reusable "PR title" check (Tests/Linting): the PR title is a conventional
+# commit. On a squash-merge repo the title becomes the commit subject that
+# changelogs and release notes read, so a bad title merges cleanly and
+# silently drops out of them.
+#
+# Call it from a workflow of its own on `pull_request` types opened, edited,
+# reopened and synchronize (copy examples/pr-title.yml): a CI workflow does not
+# run on `edited`, so a title fixed in the UI would stay red until the next
+# push. Never filter the caller by path or branch: a skipped run reports as a
+# pass.
+name: PR title
+
+on:
+  workflow_call:
+    inputs:
+      types:
+        description: The commit types allowed, separated by spaces.
+        type: string
+        default: feat fix docs style refactor perf test build ci chore revert
+      scope:
+        description: "`optional` (the default), `required` or `none`: whether the title carries a (scope)."
+        type: string
+        default: optional
+
+permissions: {}
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The title is a conventional commit
+        env:
+          # The title is untrusted text: it reaches the script as a variable,
+          # never inline.
+          TITLE: ${{ github.event.pull_request.title }}
+          TYPES: ${{ inputs.types }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TITLE" ]; then
+            echo "::error title=PR title::No pull request in this event: call this workflow on pull_request."
+            exit 1
+          fi
+          types=$(printf '%s' "$TYPES" | tr -s '[:space:]' '|' | sed 's/^|//; s/|$//')
+          # (scope) or (scope,scope) for a change to several parts.
+          scope='\([a-z0-9./-]+(,[a-z0-9./-]+)*\)'
+          case "$SCOPE" in
+            optional) scope="($scope)?" ;;
+            required) ;;
+            none) scope='' ;;
+            *) echo "::error title=PR title::scope must be optional, required or none, not '$SCOPE'."; exit 1 ;;
+          esac
+          # A type, the scope, an optional ! for a breaking change, then ": "
+          # and a description.
+          if printf '%s' "$TITLE" | grep -qE "^($types)$scope!?: .+"; then
+            echo "ok: $TITLE"
+            exit 0
+          fi
+          example='fix(web): keep the footer in the flow'
+          [ "$SCOPE" = none ] && example='fix: keep the footer in the flow'
+          {
+            echo "::error title=PR title::The title is not a conventional commit, and on squash merge it becomes the commit subject."
+            echo "  got:      $TITLE"
+            echo "  expected: <type>(<scope>): <description>   (scope: $SCOPE)"
+            echo "  types:    $TYPES"
+            echo "  e.g.      $example"
+            echo "Edit the title: this check runs again on its own."
+          } >&2
+          exit 1

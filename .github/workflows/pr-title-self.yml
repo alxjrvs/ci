@@ -1,0 +1,16 @@
+# This repo's own PR title check, from this commit's reusable workflow.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    uses: ./.github/workflows/pr-title.yml

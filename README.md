@@ -6,10 +6,13 @@ Shared CI for JRVS.works projects and friends (RANDSUM included), part of the `j
 | --- | --- | --- | --- |
 | **Tests and linting** | **Test** | `bun install --frozen-lockfile`, then the repo's own check command (default `bun run check`) | `test.yml` |
 | | Workflow lint (optional) | actionlint and zizmor find nothing in `.github/` | `workflow-lint.yml` |
+| | PR title | The PR title is a conventional commit, so the squash commit is one | `pr-title.yml` |
+| | Nightly | A slow suite (end-to-end tests) passes on main once a day; one issue stays open while it fails | `nightly.yml`, `nightly-report/` action |
 | **Audit** | **Audit** | `bun audit` finds no high or critical advisory that this change adds. Advisories already on main never block an unrelated PR; a weekly run reports everything as "Audit (full)" | `audit.yml`, `audit/` action |
+| | CodeQL | GitHub's security analysis finds nothing on the code (public repos) | `codeql.yml` |
 | **Review** | **Review** | Every new commit carries a passing Claude review stamp for its exact diff | `review.yml`, `review/` action |
 
-Around them: one [deploy](#deploy), a [red-main alert](#red-main-alert), a [Bun setup action](#bun-setup) and a [shared baseline config](#baseline-config).
+Every repo runs the same set: the three required checks, plus [PR title](#pr-title), [CodeQL](#codeql), a [red-main alert](#red-main-alert) and, where it has a slow suite, a [nightly run](#nightly). Around them: one [deploy](#deploy), a [Bun setup action](#bun-setup) and a [shared baseline config](#baseline-config).
 
 ## Adopt it
 
@@ -39,6 +42,31 @@ The build and deploy commands get `TARGET` (`production` or `preview`), `SHA`, `
 ## Red-main alert
 
 [`notify-red.yml`](.github/workflows/notify-red.yml) posts one Slack message when a watched workflow goes red on main, and nothing when it passes. Copy [`examples/notify-red.yml`](examples/notify-red.yml) and list the workflows to watch. The webhook is `SLACK_ALERTS_WEBHOOK_URL` in the repo's 1Password Environment; without it the job warns and stays green.
+
+## PR title
+
+[`pr-title.yml`](.github/workflows/pr-title.yml) fails a PR whose title is not a conventional commit (`type(scope): description`, `!` for a breaking change). Copy [`examples/pr-title.yml`](examples/pr-title.yml): it runs in a workflow of its own on `edited` too, so fixing the title in the UI turns it green. Inputs: `types` (space-separated) and `scope` (`optional`, `required` or `none`). Require `pr-title / PR title` on main.
+
+## CodeQL
+
+[`codeql.yml`](.github/workflows/codeql.yml) runs GitHub's CodeQL security queries (`security-extended`) over one language, `javascript-typescript` by default, and uploads the results to code scanning. Copy [`examples/codeql.yml`](examples/codeql.yml); call it once per language (`language: actions` covers the workflows). `config` takes a CodeQL config, such as a `paths-ignore` list. Code scanning is free on public repos only. To gate merges on findings, add a `code_scanning` rule for CodeQL to the main ruleset; then keep the `pull_request` trigger unfiltered, or PRs wait for results that never come.
+
+## Nightly
+
+[`nightly.yml`](.github/workflows/nightly.yml) runs one command, such as `bun run e2e`, on a schedule (copy [`examples/nightly.yml`](examples/nightly.yml)). `playwright: true` installs Chromium first; `artifact-path` uploads a report when it fails. While main fails, one issue labelled `nightly-failure` stays open and gets a comment each night; the next green run closes it. A repo whose nightly has several jobs of its own reports them with the action instead:
+
+```yaml
+  report:
+    needs: [e2e, smoke]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: jrvs-works/ci/nightly-report@v1
+        with:
+          results: ${{ toJSON(needs) }}
+```
 
 ## Workflow lint
 
