@@ -47,7 +47,8 @@ export async function ensureServer(base, command, { timeout = 120_000, log = con
   }
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`the server exited (${child.exitCode}) before answering:\n${stderr}`)
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error(`the server exited (${child.exitCode ?? child.signalCode}) before answering:\n${stderr}`)
     if (await answers(base)) return stop
     await new Promise((done) => setTimeout(done, 500))
   }

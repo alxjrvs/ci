@@ -114,6 +114,7 @@ describe('gallery', () => {
     expect(readSections([{ title: 'A', pages: [{ path: '/x/' }] }])).toEqual([{ title: 'A', pages: [{ path: '/x/', label: '/x/' }] }])
     expect(() => readSections({})).toThrow('list of')
     expect(() => readSections([{ title: 'A', pages: [{ path: 'x' }] }])).toThrow('starting with /')
+    expect(() => readSections([{ title: 'A', pages: [{ path: '/' }, { path: '/home' }] }])).toThrow('share the file name home')
   })
 
   test('the page lists failures first and escapes text', () => {
@@ -124,10 +125,18 @@ describe('gallery', () => {
       sections: [{ title: 'Ref', pages: [{ path: '/', label: 'Home' }] }],
       failed: [{ path: '/gone/', error: 'answered 404' }],
     })
+    const withFailed = renderGallery({
+      title: 't',
+      sha: 's',
+      base: 'http://h',
+      sections: [{ title: 'Ref', pages: [{ path: '/gone/', label: 'Gone' }] }],
+      failed: [{ path: '/gone/', error: 'answered 500' }],
+    })
     expect(html).toContain('A &lt;b&gt;')
     expect(html.indexOf('1 page failed')).toBeLessThan(html.indexOf('<h2>Ref</h2>'))
     expect(html).toContain('src="home-desk.png"')
     expect(html).toContain('src="home-phone.png"')
     expect(slugOf('/a/b/')).toBe('a-b')
+    expect(withFailed).not.toContain('gone-desk.png')
   })
 })

@@ -94,9 +94,10 @@ export async function scanPages({ browser, baseURL, pages, devices: emulations, 
       inFlight.clear()
       try {
         await page.goto(path, { waitUntil: 'load', timeout })
-        const deadline = Date.now() + timeout
-        while (inFlight.size > 0 && Date.now() < deadline) await page.waitForTimeout(25)
-        if (settled) await settled(page, { timeout: Math.max(1, deadline - Date.now()) })
+        // Half the budget for requests to land (a long-poll never does), the rest for `settled`.
+        const idle = Date.now() + timeout / 2
+        while (inFlight.size > 0 && Date.now() < idle) await page.waitForTimeout(25)
+        if (settled) await settled(page, { timeout: timeout / 2 })
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))))
         results.push({ page: path, device, ok: true, details: await axeViolations(page, { tags, exclude }) })
       } catch (error) {

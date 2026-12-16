@@ -64,6 +64,8 @@ export function parseGalleryArgs(argv, env = process.env) {
  */
 export function readSections(json) {
   if (!Array.isArray(json)) throw new Error('the pages file is a list of { title, pages } sections')
+  /** @type {Map<string, string>} */
+  const slugs = new Map()
   return json.map((section, i) => {
     if (!section || typeof section.title !== 'string' || !Array.isArray(section.pages))
       throw new Error(`section ${i + 1} needs a title and a pages list`)
@@ -72,6 +74,10 @@ export function readSections(json) {
       pages: section.pages.map((/** @type {any} */ page, j) => {
         if (!page || typeof page.path !== 'string' || !page.path.startsWith('/'))
           throw new Error(`${section.title} page ${j + 1} needs a path starting with /`)
+        // Two paths with one slug would share a PNG, and one would show the other's page.
+        const twin = slugs.get(slugOf(page.path))
+        if (twin !== undefined && twin !== page.path) throw new Error(`${page.path} and ${twin} share the file name ${slugOf(page.path)}: list one`)
+        slugs.set(slugOf(page.path), page.path)
         return { path: page.path, label: typeof page.label === 'string' ? page.label : page.path }
       }),
     }
@@ -98,12 +104,15 @@ export function renderGallery({ title, sha, base, sections, failed }) {
     .map(
       (s) =>
         `<section><h2>${escape(s.title)}</h2>${s.pages
-          .map(
-            (p) =>
-              `<article><h3><a href="${escape(base + p.path)}">${escape(p.label)}</a> <code>${escape(p.path)}</code></h3><div class="views">${VIEWS.map(
-                (v) => `<a href="${slugOf(p.path)}-${v.key}.png"><img loading="lazy" alt="${escape(`${p.label}, ${v.key}`)}" src="${slugOf(p.path)}-${v.key}.png" width="${v.width}"></a>`
-              ).join('')}</div></article>`
-          )
+          .map((p) => {
+            // A failed page shows no picture: an older run's PNG may still sit in the folder.
+            const views = failed.some((f) => f.path === p.path)
+              ? '<p>Not shot: listed above.</p>'
+              : VIEWS.map(
+                  (v) => `<a href="${slugOf(p.path)}-${v.key}.png"><img loading="lazy" alt="${escape(`${p.label}, ${v.key}`)}" src="${slugOf(p.path)}-${v.key}.png" width="${v.width}"></a>`
+                ).join('')
+            return `<article><h3><a href="${escape(base + p.path)}">${escape(p.label)}</a> <code>${escape(p.path)}</code></h3><div class="views">${views}</div></article>`
+          })
           .join('')}</section>`
     )
     .join('')
