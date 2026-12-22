@@ -66,7 +66,8 @@ export function parseArgs(argv, env = process.env) {
   }
   if (!target) throw new Error(USAGE)
   if (!target.startsWith('/') && !/^https?:\/\//.test(target)) throw new Error(`a target is /path or a URL, not "${target}"\n${USAGE}`)
-  const url = new URL(target, base.replace(/\/*$/, '/')).href
+  // A /path goes on the end of --base, prefix and all, the way gallery joins them.
+  const url = target.startsWith('/') ? new URL(base.replace(/\/+$/, '') + target).href : new URL(target).href
   return { target, url, origin: new URL(url).origin, width, widthName, out: resolve(out), serve }
 }
 

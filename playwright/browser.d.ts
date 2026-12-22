@@ -8,5 +8,10 @@ export declare function chromeExecutable(
   own: string,
   deps?: { env?: Record<string, string | undefined>; exists?: (path: string) => boolean }
 ): string | undefined
+export declare function settleAfter(
+  page: Page,
+  action: () => Promise<unknown>,
+  options?: { idle?: number; timeout?: number; log?: (line: string) => void }
+): Promise<void>
 export declare function launchBrowser(options?: LaunchOptions): Promise<Browser>
 export declare function loadForShot(page: Page, url: string, options?: { timeout?: number }): Promise<Response | null>

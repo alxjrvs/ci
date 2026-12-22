@@ -38,13 +38,25 @@ export async function ensureServer(base, command, { timeout = 120_000, log = con
   child.stderr?.on('data', (chunk) => {
     stderr = (stderr + chunk).slice(-4000)
   })
+  // The server runs in its own process group, so Ctrl-C or a cancelled job
+  // never reaches it: stop it when this process is told to stop, or exits.
+  const signals = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])
+  const onSignal = (/** @type {NodeJS.Signals} */ signal) => {
+    stop()
+    // Nobody else handles it: die of the signal, as without this handler.
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+  }
   const stop = () => {
+    for (const signal of signals) process.off(signal, onSignal)
+    process.off('exit', stop)
     try {
       if (child.pid) process.kill(-child.pid, 'SIGTERM')
     } catch {
       child.kill()
     }
   }
+  for (const signal of signals) process.once(signal, onSignal)
+  process.once('exit', stop)
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
