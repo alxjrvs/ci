@@ -1,13 +1,16 @@
 # Copy to .github/workflows/deploy.yml. It deploys after the workflow named "CI"
-# goes green: production on a push to main, and (with previews: true) a preview
-# for a same-repo PR labelled "preview". Like every workflow_run trigger, it is
+# goes green: to staging on a push to main, and to production only when someone
+# runs it by hand (Actions > Deploy > Run workflow), from the commit staging runs.
+# Without staging-environment, a push to main goes to production. With
+# previews: true, a same-repo PR labelled "preview" gets a preview. Like every workflow_run trigger, it is
 # read from the default branch, so it does nothing until merged.
 #
 # Needs the OP_SERVICE_ACCOUNT_TOKEN secret and the OP_ENVIRONMENT_ID variable
-# (org-wide in jrvs-works), and a "production" environment (plus "preview" for
-# previews). OP_ENVIRONMENT_ID names the org's 1Password Environment:
+# (org-wide in jrvs-works), and the "staging" and "production" environments
+# (plus "preview" for previews). OP_ENVIRONMENT_ID names the org's 1Password Environment:
 # jrvs-works-ci for jrvs-works repos, kith-town-ci for kith-town's.
 name: Deploy
+run-name: Deploy to ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] only main's and labelled same-repo runs act
@@ -15,6 +18,7 @@ on:
     types: [completed]
     # Drop this filter only with previews: they need CI runs on PR branches.
     branches: [main]
+  workflow_dispatch: # ships what staging runs to production
   # Only with previews: a label added to a PR whose CI is already green.
   # pull_request:
   #   types: [labeled]
@@ -32,18 +36,23 @@ jobs:
       deployments: read
     with:
       name: my-site
-      # Gets TARGET (production|preview), SHA and PR. A preview must never
+      # Gets TARGET (production|staging|preview), SHA and PR. A preview must never
       # replace production: upload a version under an alias instead.
       run: |
         if [ "$TARGET" = preview ]; then bunx wrangler versions upload --preview-alias "pr-$PR"
+        elif [ "$TARGET" = staging ]; then bunx wrangler deploy --env staging
         else bunx wrangler deploy; fi
       op-environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
       health-url: https://example.com/
       url: https://example.com
+      staging-environment: staging
+      staging-url: https://staging.example.com
+      staging-health-url: https://staging.example.com/
       # build: bun run build
       # paths: '^(apps/site/|bun\.lock$|\.bun-version$)'
       # worker-secrets: |
       #   SITE_ --name my-site
+      # A bot's own job after this one: production-sha: ${{ needs.deploy.outputs.sha }}
       # release: v
       # previews: true
     secrets:

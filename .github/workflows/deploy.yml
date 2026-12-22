@@ -1,8 +1,19 @@
 # Reusable "Deploy": ships a commit only after CI is green on it.
 #
 # Call it from a workflow triggered by `workflow_run` on CI (see
-# examples/deploy.yml). Two modes:
+# examples/deploy.yml). Three modes:
 #
+# - staging (only with `staging-environment`): what `production` below does on
+#   its own, but to staging. Production then ships only by hand: the caller also
+#   listens for `workflow_dispatch`, and running it on the default branch
+#   deploys the commit staging last deployed successfully, never one staging
+#   hasn't run. Re-running all of that run ships whatever staging runs by then;
+#   re-running only its failed jobs is refused, since it could ship an older one.
+#   GitHub records that deployment at main's head; the run's summary names the
+#   commit that shipped. So after removing `staging-environment` from a site with
+#   `paths`, re-run its first deploy to force it. Running it is the approval:
+#   don't also require reviewers on production, since a run held for one ships the
+#   commit it picked before the wait.
 # - production: CI passed on a push to (or a manual run on) the default branch, the commit is still
 #   that branch's head, and (with `paths`) something since the last successful
 #   deploy touches what this site ships. One deploy at a time per site; a run
@@ -14,17 +25,17 @@
 #   is already green deploys straight away (the caller also listens for
 #   `pull_request: labeled`).
 #
-# The build and deploy commands get TARGET (production|preview), SHA, BRANCH
+# The build and deploy commands get TARGET (production|staging|preview), SHA, BRANCH
 # (the default branch, or a preview's PR branch) and, for previews, PR. Credentials come from the caller's 1Password Environment
 # (jrvs-works-ci for jrvs-works repos, kith-town-ci for kith-town's), loaded with its
 # OP_SERVICE_ACCOUNT_TOKEN secret; a missing one is a red run, never a silent
-# skip. There is no manual trigger: nothing deploys without green CI. To
-# redeploy, re-run the last green Deploy run.
+# skip. Nothing deploys without green CI: the manual trigger takes only a commit
+# that reached staging through it. To redeploy, re-run the last green Deploy run.
 #
 # SECURITY: workflow_run runs with the repo's secrets. Only commits whose head
 # repository is this one deploy (never a fork's), the checkout never keeps a
-# token, and nothing from the triggering run's artifacts is used. Production
-# loads its keys only after install and build; a preview loads them before any
+# token, and nothing from the triggering run's artifacts is used. Production and
+# staging load their keys only after install and build; a preview loads them before any
 # of the PR's code runs, so that code never sees the 1Password token. A preview still runs the PR's own code next
 # to the deploy keys (the Cloudflare token), so only people who can label PRs
 # (triage or write access) can start one; never set previews on a repo that
@@ -39,7 +50,7 @@ on:
         type: string
         required: true
       run:
-        description: The deploy command. Gets TARGET (production|preview), SHA, BRANCH and PR.
+        description: The deploy command. Gets TARGET (production|staging|preview), SHA, BRANCH and PR.
         type: string
         required: true
       build:
@@ -73,11 +84,45 @@ on:
         description: The GitHub environment production deploys to.
         type: string
         default: production
+      staging-environment:
+        description: >-
+          The GitHub environment staging deploys to (e.g. staging). When set, a
+          green main deploys there, and production deploys only when the caller
+          is run by hand (workflow_dispatch), from the commit staging runs.
+          Each site and bot needs one of its own. Empty: green main deploys to production.
+        type: string
+        default: ''
+      staging-url:
+        description: The staging URL, shown on the deployment.
+        type: string
+        default: ''
+      staging-health-url:
+        description: A URL that must answer after a staging deploy.
+        type: string
+        default: ''
+      staging-keys:
+        description: Variables to load for a staging deploy. Empty for the same as `keys`.
+        type: string
+        default: ''
+      staging-worker-secrets:
+        description: >-
+          Like `worker-secrets`, before staging deploys (e.g. "STAGING_KITH_ --name kith-staging").
+          Never start its prefix with a production prefix, or production's sync takes those keys too.
+        type: string
+        default: ''
+      production-sha:
+        description: >-
+          For the second and later calls in a workflow that deploys a site and then
+          its bot: the first call's `sha` output, so one manual run ships one commit
+          to both. Refused when staging hasn't run what that commit changes here.
+          Used only by a manual production run. The first call must not set `paths`.
+        type: string
+        default: ''
       paths:
         description: >-
-          Optional extended regex. When set, production deploys only if a file
-          changed since the last successful deploy to `environment` matches it,
-          so every site with `paths` needs an environment of its own.
+          Optional extended regex. When set, a green main deploys only if a file
+          changed since the last successful deploy to that environment matches it,
+          so every site with `paths` needs environments of its own.
         type: string
         default: ''
       release:
@@ -116,6 +161,10 @@ on:
         description: Where the deploy command and the Worker secrets sync run.
         type: string
         default: .
+    outputs:
+      sha:
+        description: The commit this call deployed, or empty when it deployed none.
+        value: ${{ jobs.gate.outputs.sha }}
     secrets:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: true
@@ -138,6 +187,7 @@ jobs:
       sha: ${{ steps.decide.outputs.sha }}
       pr: ${{ steps.decide.outputs.pr }}
       branch: ${{ steps.decide.outputs.branch }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - name: Decide
         id: decide
@@ -146,7 +196,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           NAME: ${{ inputs.name }}
           PATHS: ${{ inputs.paths }}
-          ENVIRONMENT: ${{ inputs.environment }}
+          # Where a green main goes: staging when the site has it, else production.
+          ENVIRONMENT: ${{ inputs.staging-environment || inputs.environment }}
+          STAGING: ${{ inputs.staging-environment }}
+          PRODUCTION_SHA: ${{ inputs.production-sha }}
           PREVIEWS: ${{ inputs.previews }}
           LABEL: ${{ inputs.preview-label }}
           CI_WORKFLOW: ${{ inputs.ci-workflow }}
@@ -169,7 +222,53 @@ jobs:
           skip() { echo "::notice title=Deploy $NAME::$1"; echo "mode=none" >> "$GITHUB_OUTPUT"; exit 0; }
           api() { gh api "$@"; } # any API failure fails the run: a flaky API never skips a deploy in silence
 
-          if [ "$EVENT" = workflow_run ]; then
+          # The commit of the last successful deploy to an environment, or nothing.
+          last_deployed() {
+            api "repos/$GITHUB_REPOSITORY/deployments?environment=$1&per_page=30" --jq '.[] | "\(.id) \(.sha)"' |
+              while read -r id sha; do
+                state=$(api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""') || exit 1
+                if [ "$state" = success ]; then echo "$sha"; break; fi
+              done
+          }
+
+          # Whether what `paths` names changed from $1 to $2, which is ahead of it.
+          touches() {
+            # One page lists at most 300 files: a bigger change counts rather than guess.
+            local cmp files rc=0
+            # `set -e` is off in here (it is called in conditions), so every failure exits itself.
+            cmp=$(api "repos/$GITHUB_REPOSITORY/compare/$1...$2") || exit 1
+            files=$(jq -r '.files // [] | .[].filename' <<< "$cmp") || exit 1
+            [ "$(wc -l <<< "$files")" -lt 300 ] || return 0
+            grep -E "$PATHS" <<< "$files" > /dev/null || rc=$?
+            [ "$rc" -le 1 ] || { echo "::error title=Deploy $NAME::paths is not a valid extended regex"; exit 1; }
+            return "$rc"
+          }
+
+          if [ "$EVENT" = workflow_dispatch ] && [ -n "$STAGING" ]; then
+            # By hand: production takes what staging runs. Refusals are red, since someone is waiting on it.
+            [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] || { echo "::error title=Deploy $NAME::Run this on $DEFAULT_BRANCH, not $GITHUB_REF."; exit 1; }
+            sha=$(last_deployed "$STAGING")
+            [ -n "$sha" ] || { echo "::error title=Deploy $NAME::Nothing has deployed to $STAGING yet, so there is nothing to ship."; exit 1; }
+            # A deployment record can be made for any branch's commit: only main's ever ships.
+            on_main=$(api "repos/$GITHUB_REPOSITORY/compare/$sha...$DEFAULT_BRANCH" --jq .status)
+            case "$on_main" in
+              ahead|identical) ;;
+              *) echo "::error title=Deploy $NAME::$STAGING runs $sha, which is not on $DEFAULT_BRANCH."; exit 1 ;;
+            esac
+            if [ -n "$PRODUCTION_SHA" ] && [ "$PRODUCTION_SHA" != "$sha" ]; then
+              # The site ships another commit: fine only while this one is the same in both.
+              status=$(api "repos/$GITHUB_REPOSITORY/compare/$sha...$PRODUCTION_SHA" --jq .status)
+              if [ "$status" != ahead ] || [ -z "$PATHS" ] || touches "$sha" "$PRODUCTION_SHA"; then
+                echo "::error title=Deploy $NAME::$STAGING runs $sha, not $PRODUCTION_SHA. Wait for staging to finish, then run this again."
+                exit 1
+              fi
+              sha=$PRODUCTION_SHA
+            fi
+            echo "Shipping \`$sha\` to production for $NAME." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Deploy $NAME::Shipping $sha, which $STAGING runs, to production."
+            { echo "mode=production"; echo "sha=$sha"; echo "pr="; echo "branch=$DEFAULT_BRANCH"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$EVENT" = workflow_run ]; then
             [ "$RUN_CONCLUSION" = success ] || skip "CI was $RUN_CONCLUSION, so nothing deploys."
             [ "$RUN_REPO" = "$GITHUB_REPOSITORY" ] || skip "$RUN_REPO is not this repository."
             # A push, or CI run by hand on the default branch: both are green on that commit.
@@ -180,11 +279,7 @@ jobs:
               if [ -n "$PATHS" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
                 echo "::notice title=Deploy $NAME::A re-run deploys whatever changed."
               elif [ -n "$PATHS" ]; then
-                last=$(api "repos/$GITHUB_REPOSITORY/deployments?environment=$ENVIRONMENT&per_page=30" --jq '.[] | "\(.id) \(.sha)"' |
-                  while read -r id sha; do
-                    state=$(api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""') || exit 1
-                    if [ "$state" = success ]; then echo "$sha"; break; fi
-                  done)
+                last=$(last_deployed "$ENVIRONMENT")
                 if [ -z "$last" ]; then
                   echo "::notice title=Deploy $NAME::No earlier successful deploy, so this one ships."
                 else
@@ -195,18 +290,12 @@ jobs:
                   fi
                   if [ "$status" = behind ] || [ "$status" = identical ]; then skip "$RUN_SHA is not ahead of the deployed $last."; fi
                   if [ "$status" = ahead ]; then
-                    # One page lists at most 300 files: a bigger change deploys rather than guess.
-                    cmp=$(api "repos/$GITHUB_REPOSITORY/compare/$last...$RUN_SHA")
-                    if [ "$(jq '.files // [] | length' <<< "$cmp")" -lt 300 ]; then
-                      files=$(jq -r '.files // [] | .[].filename' <<< "$cmp")
-                      rc=0; grep -E "$PATHS" <<< "$files" > /dev/null || rc=$?
-                      [ "$rc" -le 1 ] || { echo "::error title=Deploy $NAME::paths is not a valid extended regex"; exit 1; }
-                      [ "$rc" -eq 0 ] || skip "Nothing since $last touches $NAME, so nothing deploys."
-                    fi
+                    touches "$last" "$RUN_SHA" || skip "Nothing since $last touches $NAME, so nothing deploys."
                   fi
                 fi
               fi
-              { echo "mode=production"; echo "sha=$RUN_SHA"; echo "pr="; echo "branch=$DEFAULT_BRANCH"; } >> "$GITHUB_OUTPUT"
+              if [ -n "$STAGING" ]; then mode=staging; else mode=production; fi
+              { echo "mode=$mode"; echo "sha=$RUN_SHA"; echo "pr="; echo "branch=$DEFAULT_BRANCH"; } >> "$GITHUB_OUTPUT"
               exit 0
             fi
             [ "$RUN_EVENT" = pull_request ] || skip "CI ran on $RUN_EVENT, which never deploys."
@@ -235,12 +324,12 @@ jobs:
   deploy:
     name: Deploy
     needs: gate
-    if: needs.gate.outputs.mode == 'production' || needs.gate.outputs.mode == 'preview'
+    if: contains(fromJSON('["production", "staging", "preview"]'), needs.gate.outputs.mode)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
-      name: ${{ needs.gate.outputs.mode == 'production' && inputs.environment || 'preview' }}
-      url: ${{ needs.gate.outputs.mode == 'production' && inputs.url || '' }}
+      name: ${{ needs.gate.outputs.mode == 'production' && inputs.environment || needs.gate.outputs.mode == 'staging' && inputs.staging-environment || 'preview' }}
+      url: ${{ needs.gate.outputs.mode == 'production' && inputs.url || needs.gate.outputs.mode == 'staging' && inputs.staging-url || '' }}
     permissions:
       contents: write # the release tag; nothing else is written
       actions: write # to cancel a run overtaken while it queued
@@ -258,14 +347,22 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
+      - name: Refuse a re-run of only the failed jobs
+        if: github.event_name == 'workflow_dispatch' && github.run_attempt != needs.gate.outputs.attempt
+        working-directory: .
+        run: |
+          echo "::error title=Not shipped::Staging may have moved on since $SHA. Run the workflow again, or re-run all jobs."
+          exit 1
       - name: Still the head, now that it's this run's turn
+        # By hand, production takes the commit staging runs, which main may have passed.
+        if: github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.repository.default_branch }}
           LABEL: ${{ inputs.preview-label }}
         working-directory: .
         run: |
-          if [ "$TARGET" = production ]; then head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+          if [ "$TARGET" != preview ]; then head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
           else
             pr_json=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
             head=$(jq -r .head.sha <<< "$pr_json")
@@ -280,7 +377,7 @@ jobs:
           exit 1
       # A preview loads its keys before any of the PR's code runs, so that code can
       # never reach the 1Password token (it does see the deploy keys, which a
-      # preview needs). Production loads them after the build instead, so
+      # preview needs). Production and staging load them after the build instead, so
       # dependencies' install and build scripts never run next to the keys.
       - uses: alxjrvs/ci/op-env@v1
         if: needs.gate.outputs.mode == 'preview'
@@ -320,15 +417,17 @@ jobs:
           BUILD: ${{ inputs.build }}
         run: bash -eo pipefail -c "$BUILD"
       - uses: alxjrvs/ci/op-env@v1
-        if: needs.gate.outputs.mode == 'production'
+        if: needs.gate.outputs.mode != 'preview'
         with:
-          keys: ${{ inputs.keys }}
+          keys: ${{ needs.gate.outputs.mode == 'staging' && inputs.staging-keys || inputs.keys }}
           environment-id: ${{ inputs.op-environment-id }}
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
       - uses: alxjrvs/ci/worker-secrets@v1
-        if: needs.gate.outputs.mode == 'production' && inputs.worker-secrets != ''
+        if: >-
+          (needs.gate.outputs.mode == 'production' && inputs.worker-secrets != '') ||
+          (needs.gate.outputs.mode == 'staging' && inputs.staging-worker-secrets != '')
         with:
-          workers: ${{ inputs.worker-secrets }}
+          workers: ${{ needs.gate.outputs.mode == 'staging' && inputs.staging-worker-secrets || inputs.worker-secrets }}
           working-directory: ${{ inputs.working-directory }}
           environment-id: ${{ inputs.op-environment-id }}
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
@@ -337,9 +436,11 @@ jobs:
           RUN: ${{ inputs.run }}
         run: bash -eo pipefail -c "$RUN"
       - name: Verify the deploy
-        if: needs.gate.outputs.mode == 'production' && inputs.health-url != ''
+        if: >-
+          (needs.gate.outputs.mode == 'production' && inputs.health-url != '') ||
+          (needs.gate.outputs.mode == 'staging' && inputs.staging-health-url != '')
         env:
-          HEALTH_URL: ${{ inputs.health-url }}
+          HEALTH_URL: ${{ needs.gate.outputs.mode == 'staging' && inputs.staging-health-url || inputs.health-url }}
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 -o /dev/null "$HEALTH_URL"
       - name: Tag the release
         if: needs.gate.outputs.mode == 'production' && inputs.release != ''
@@ -373,7 +474,12 @@ jobs:
             [ -z "$prev" ] || args+=(--notes-start-tag "$prev")
             if [ "$LATEST" = true ]; then args+=(--latest); else args+=(--latest=false); fi
             if gh release create "$tag" "${args[@]}"; then break; fi
-            [ "$attempt" -lt 5 ] || exit 1
+            if [ "$attempt" -eq 5 ]; then
+              [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || exit 1
+              # GITHUB_TOKEN may not tag a commit whose workflow files main has since changed. It is live.
+              echo "::warning title=Release::$SHA is live, but GitHub refused its release. Tag it by hand."
+              exit 0
+            fi
             sleep $((attempt * 3))
           done
           echo "::notice title=Release::Deployed and tagged $SHA as $tag"
