@@ -1,4 +1,4 @@
-# jrvs-works/ci
+# alxjrvs/ci
 
 Shared CI for JRVS.works projects and friends (RANDSUM included), part of the `jrvs-works` software factory: generic dev tooling any Bun repo can use, organised around three best practices. Anything specific to Kith.town sites lives in kith-town/kith-town instead.
 
@@ -17,7 +17,7 @@ Every repo runs the same set: the three required checks, plus [PR title](#pr-tit
 ## Adopt it
 
 1. Copy [`examples/required.yml`](examples/required.yml) to `.github/workflows/required.yml`.
-2. Add the stamp command: `bun add -d github:jrvs-works/ci#v1`.
+2. Add the stamp command: `bun add -d github:alxjrvs/ci#v1`.
 3. In the branch ruleset for `main`, require `test / Test`, `audit / Audit` and `review / Review`.
 
 ## Deploy
@@ -37,7 +37,7 @@ The build and deploy commands get `TARGET` (`production` or `preview`), `SHA`, `
 
 ## Bun setup
 
-`jrvs-works/ci/setup-bun@v1` sets up the repo's Bun (`.bun-version`, else `packageManager` in package.json), optionally Node, restores Bun's cache and runs `bun install --frozen-lockfile`. Inputs: `bun-version` (the fallback, default `latest`), `node-version`, `cache: 'false'`, `install: 'false'`, `working-directory`; output `bun-version`. Use it in a repo's own workflows instead of a local copy. Every repo keeps a `.bun-version`.
+`alxjrvs/ci/setup-bun@v1` sets up the repo's Bun (`.bun-version`, else `packageManager` in package.json), optionally Node, restores Bun's cache and runs `bun install --frozen-lockfile`. Inputs: `bun-version` (the fallback, default `latest`), `node-version`, `cache: 'false'`, `install: 'false'`, `working-directory`; output `bun-version`. Use it in a repo's own workflows instead of a local copy. Every repo keeps a `.bun-version`.
 
 ## Red-main alert
 
@@ -63,7 +63,7 @@ The build and deploy commands get `TARGET` (`production` or `preview`), `SHA`, `
     permissions:
       issues: write
     steps:
-      - uses: jrvs-works/ci/nightly-report@v1
+      - uses: alxjrvs/ci/nightly-report@v1
         with:
           results: ${{ toJSON(needs) }}
 ```
@@ -77,7 +77,7 @@ rules:
   unpinned-uses:
     config:
       policies:
-        'jrvs-works/*': ref-pin
+        'alxjrvs/*': ref-pin
         '*': hash-pin
 ```
 
@@ -99,7 +99,7 @@ One preset for every site's browser tests, plus the screenshot and accessibility
 - **`shot`:** `bunx shot /path --width phone|column|page` prints the path of a full-page PNG (in `.shots/`), for an agent with no browser preview. A site names its server once: `"shot": "shot --base http://localhost:4399 --serve 'bunx astro dev --port 4399'"`; shot reuses a server that answers, or starts that one and stops it after.
 - **`gallery`:** `bunx gallery --pages gallery.json` shoots every listed page at 1440×900 and 390×844 and writes `index.html` beside them (`.gallery/`). Failed pages are listed first and the run exits 1.
 - **Browser:** `jrvs-works-ci/playwright/browser` launches Playwright's Chromium, or the cloud sandbox's `/opt/pw-browsers/chromium` when that is not installed (`SHOT_CHROME_PATH` overrides both).
-- **CI:** `jrvs-works/ci/playwright@v1` restores or installs the Chromium (`browser: shell` for specs, `full` for shot and gallery), cached per lockfile.
+- **CI:** `alxjrvs/ci/playwright@v1` restores or installs the Chromium (`browser: shell` for specs, `full` for shot and gallery), cached per lockfile.
 
 Keep `.shots/` and `.gallery/` in `.gitignore`.
 
@@ -139,4 +139,4 @@ To accept an advisory, list its ID in `.github/audit-allow.txt` with a `# reason
 
 Callers pin `@v1`. That tag moves forward for compatible changes, and a breaking change gets `v2`.
 
-MIT. The scripts come from Kith's review and audit gates (jrvs-works/kith-town).
+MIT. The scripts come from Kith's review and audit gates (alxjrvs/kith-town).

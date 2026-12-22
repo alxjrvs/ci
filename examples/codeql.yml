@@ -21,7 +21,7 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: jrvs-works/ci/.github/workflows/codeql.yml@v1
+    uses: alxjrvs/ci/.github/workflows/codeql.yml@v1
     # with:
     #   config: |
     #     paths-ignore:

@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   notify:
-    uses: jrvs-works/ci/.github/workflows/notify-red.yml@v1
+    uses: alxjrvs/ci/.github/workflows/notify-red.yml@v1
     with:
       op-environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
     secrets:

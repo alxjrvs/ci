@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   deploy:
-    uses: jrvs-works/ci/.github/workflows/deploy.yml@v1
+    uses: alxjrvs/ci/.github/workflows/deploy.yml@v1
     permissions:
       contents: write # the release tag
       actions: write # cancel an overtaken run
