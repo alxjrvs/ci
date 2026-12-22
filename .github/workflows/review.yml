@@ -22,4 +22,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jrvs-works/ci/review@v1
+      - uses: alxjrvs/ci/review@v1

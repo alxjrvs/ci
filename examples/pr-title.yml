@@ -14,6 +14,6 @@ concurrency:
 
 jobs:
   pr-title:
-    uses: jrvs-works/ci/.github/workflows/pr-title.yml@v1
+    uses: alxjrvs/ci/.github/workflows/pr-title.yml@v1
     # with:
     #   scope: required

@@ -18,11 +18,11 @@ permissions:
 jobs:
   test:
     if: github.event_name != 'schedule'
-    uses: jrvs-works/ci/.github/workflows/test.yml@v1
+    uses: alxjrvs/ci/.github/workflows/test.yml@v1
     # with:
     #   run: bun run check
   audit:
-    uses: jrvs-works/ci/.github/workflows/audit.yml@v1
+    uses: alxjrvs/ci/.github/workflows/audit.yml@v1
   review:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    uses: jrvs-works/ci/.github/workflows/review.yml@v1
+    uses: alxjrvs/ci/.github/workflows/review.yml@v1

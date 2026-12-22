@@ -116,11 +116,11 @@ describe('review-stamp', () => {
     expect(isCheck('a / b / Review', 'Review')).toBe(false)
   })
 
-  test('outside the repo, adoption is the first commit whose workflows call jrvs-works/ci', () => {
+  test('outside the repo, adoption is the first commit whose workflows call alxjrvs/ci', () => {
     const { dir, git } = repo()
     const before = git('rev-parse', 'HEAD')
     mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
-    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'jobs:\n  review:\n    uses: jrvs-works/ci/.github/workflows/review.yml@v1\n')
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'jobs:\n  review:\n    uses: alxjrvs/ci/.github/workflows/review.yml@v1\n')
     git('add', '.')
     git('commit', '-q', '-m', 'adopt\n\nRefs: none')
     const adopted = git('rev-parse', 'HEAD')

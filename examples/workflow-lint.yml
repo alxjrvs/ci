@@ -1,4 +1,4 @@
-# actionlint + zizmor over .github/, shared from jrvs-works/ci. Its own
+# actionlint + zizmor over .github/, shared from alxjrvs/ci. Its own
 # workflow, so a lint finding never turns CI red and holds back a deploy.
 name: Workflow lint
 
@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   lint:
-    uses: jrvs-works/ci/.github/workflows/workflow-lint.yml@v1
+    uses: alxjrvs/ci/.github/workflows/workflow-lint.yml@v1

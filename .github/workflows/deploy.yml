@@ -282,7 +282,7 @@ jobs:
       # never reach the 1Password token (it does see the deploy keys, which a
       # preview needs). Production loads them after the build instead, so
       # dependencies' install and build scripts never run next to the keys.
-      - uses: jrvs-works/ci/op-env@v1
+      - uses: alxjrvs/ci/op-env@v1
         if: needs.gate.outputs.mode == 'preview'
         with:
           keys: ${{ inputs.keys }}
@@ -319,13 +319,13 @@ jobs:
         env:
           BUILD: ${{ inputs.build }}
         run: bash -eo pipefail -c "$BUILD"
-      - uses: jrvs-works/ci/op-env@v1
+      - uses: alxjrvs/ci/op-env@v1
         if: needs.gate.outputs.mode == 'production'
         with:
           keys: ${{ inputs.keys }}
           environment-id: ${{ inputs.op-environment-id }}
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-      - uses: jrvs-works/ci/worker-secrets@v1
+      - uses: alxjrvs/ci/worker-secrets@v1
         if: needs.gate.outputs.mode == 'production' && inputs.worker-secrets != ''
         with:
           workers: ${{ inputs.worker-secrets }}
