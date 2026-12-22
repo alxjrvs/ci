@@ -256,10 +256,20 @@ jobs:
               *) echo "::error title=Deploy $NAME::$STAGING runs $sha, which is not on $DEFAULT_BRANCH."; exit 1 ;;
             esac
             if [ -n "$PRODUCTION_SHA" ] && [ "$PRODUCTION_SHA" != "$sha" ]; then
-              # The site ships another commit: fine only while this one is the same in both.
-              status=$(api "repos/$GITHUB_REPOSITORY/compare/$sha...$PRODUCTION_SHA" --jq .status)
-              if [ "$status" != ahead ] || [ -z "$PATHS" ] || touches "$sha" "$PRODUCTION_SHA"; then
-                echo "::error title=Deploy $NAME::$STAGING runs $sha, not $PRODUCTION_SHA. Wait for staging to finish, then run this again."
+              # The site ships another commit. Staging may have moved on since that run
+              # started, so look for the newest one it deployed at or before that commit:
+              # fine only while this one is the same in both.
+              ran=""
+              rows=$(api "repos/$GITHUB_REPOSITORY/deployments?environment=$STAGING&per_page=30" --jq '.[] | "\(.id) \(.sha)"')
+              while read -r id past; do
+                status=$(api "repos/$GITHUB_REPOSITORY/compare/$past...$PRODUCTION_SHA" --jq .status)
+                case "$status" in ahead|identical) ;; *) continue ;; esac
+                # A replaced deployment's latest state is `inactive`, so any success counts.
+                won=$(api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=100" --jq 'any(.[]; .state == "success")')
+                if [ "$won" = true ]; then ran=$past; break; fi
+              done <<< "$rows"
+              if [ -z "$ran" ] || { [ "$ran" != "$PRODUCTION_SHA" ] && { [ -z "$PATHS" ] || touches "$ran" "$PRODUCTION_SHA"; }; }; then
+                echo "::error title=Deploy $NAME::$STAGING runs $sha and never ran $PRODUCTION_SHA. Wait for staging to finish, then run this again."
                 exit 1
               fi
               sha=$PRODUCTION_SHA
