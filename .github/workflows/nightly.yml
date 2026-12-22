@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jrvs-works/ci/setup-bun@v1
+      - uses: alxjrvs/ci/setup-bun@v1
         with:
           cache: 'false'
           working-directory: ${{ inputs.working-directory }}
@@ -86,7 +86,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: jrvs-works/ci/nightly-report@v1
+      - uses: alxjrvs/ci/nightly-report@v1
         with:
           results: ${{ toJSON(needs) }}
           label: ${{ inputs.label }}

@@ -251,7 +251,8 @@ export function emptyTree(cwd) {
  * have no result to find. When this script is committed in the repo, whether
  * it existed there. Otherwise (the shared action, or node_modules), whether
  * the commit's workflows call the shared one for that check:
- * jrvs-works/ci/.github/workflows/review.yml or the jrvs-works/ci/review action.
+ * alxjrvs/ci/.github/workflows/review.yml or the alxjrvs/ci/review action (or the
+ * same under jrvs-works/ci, its name before the move, so older commits still count).
  * @param {string} commit
  * @param {string} [cwd]
  * @param {string} [check]
@@ -271,7 +272,7 @@ export function adoptedAt(commit, cwd, check = "Review") {
   if (!tracked) {
     const name = check.toLowerCase().replace(/[^a-z0-9-]/g, "");
     try {
-      git(["grep", "-q", "-E", `jrvs-works/ci/(\\.github/workflows/)?${name}(\\.yml)?@`, commit, "--", ".github/workflows"], { cwd });
+      git(["grep", "-q", "-E", `(alxjrvs|jrvs-works)/ci/(\\.github/workflows/)?${name}(\\.yml)?@`, commit, "--", ".github/workflows"], { cwd });
       return true;
     } catch (err) {
       if (/** @type {{ status?: number }} */ (err).status === 1) return false; // no match
