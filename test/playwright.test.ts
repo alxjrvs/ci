@@ -86,6 +86,12 @@ describe('shot', () => {
     expect(fileName(args)).toBe('build-page.png')
   })
 
+  test('a /path keeps the base path, as gallery does', () => {
+    expect(parseArgs(['/intro/', '--base', 'http://localhost:4321/docs'], {}).url).toBe('http://localhost:4321/docs/intro/')
+    expect(parseArgs(['/intro/', '--base', 'http://localhost:4321/docs/'], {}).url).toBe('http://localhost:4321/docs/intro/')
+    expect(parseArgs(['https://e.com/a', '--base', 'http://localhost:4321/docs'], {}).url).toBe('https://e.com/a')
+  })
+
   test('SHOT_BASE, named and numeric widths, inline values', () => {
     expect(parseArgs(['/', '--width=phone'], { SHOT_BASE: 'http://x:1' })).toMatchObject({ url: 'http://x:1/', width: 390 })
     expect(parseArgs(['/', '--width', '800'], {}).width).toBe(800)
@@ -139,4 +145,25 @@ describe('gallery', () => {
     expect(slugOf('/a/b/')).toBe('a-b')
     expect(withFailed).not.toContain('gone-desk.png')
   })
+})
+
+describe('ensureServer', () => {
+  test('a started server stops when the script is interrupted', async () => {
+    const { spawn } = await import('node:child_process')
+    const { answers } = await import('../playwright/serve.mjs')
+    const port = 43000 + Math.floor(Math.random() * 1000)
+    const base = `http://localhost:${port}/`
+    const server = `node -e "require('http').createServer((q, s) => s.end('ok')).listen(${port})"`
+    const script = `import { ensureServer } from ${JSON.stringify(join(import.meta.dir, '../playwright/serve.mjs'))}
+await ensureServer(${JSON.stringify(base)}, ${JSON.stringify(server)}, { log: () => {} })
+console.log('ready')
+setInterval(() => {}, 1000)`
+    const child = spawn(process.execPath, ['--eval', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    await new Promise((ready) => child.stdout?.on('data', ready))
+    expect(await answers(base)).toBe(true)
+    child.kill('SIGINT')
+    await new Promise((exited) => child.on('exit', exited))
+    await new Promise((settle) => setTimeout(settle, 500))
+    expect(await answers(base)).toBe(false)
+  }, 20_000)
 })
