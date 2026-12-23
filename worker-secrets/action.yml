@@ -2,18 +2,19 @@ name: Sync Worker secrets
 description: >-
   Pushes Workers' runtime secrets from a 1Password Environment, so 1Password is
   where they are edited and every deploy re-applies them. Needs the 1Password
-  CLI (the op-env action installs it), Node, and the Cloudflare credentials
-  wrangler reads.
+  CLI (the op-env action installs it), Node, and the Cloudflare credentials cf
+  and wrangler read. Uses cf where the repo has it installed, else wrangler.
 inputs:
   workers:
     description: >-
-      One Worker per line: a key prefix, then wrangler arguments, e.g.
+      One Worker per line: a key prefix, then the Worker, e.g.
       "KITH_ --name kith". Every key named <prefix><NAME> becomes that Worker's
-      secret <NAME>, in one `wrangler secret bulk`. Keys without the prefix are
-      never sent. A prefix with no keys warns and changes nothing.
+      secret <NAME>, exactly as 1Password holds it, all in one version. Keys
+      without the prefix are never sent. Any other wrangler argument (--env)
+      sends the line to wrangler, as does a Worker that doesn't exist yet. A prefix with no keys warns and changes nothing.
     required: true
   working-directory:
-    description: Where wrangler runs.
+    description: Where cf or wrangler runs.
     required: false
     default: .
   environment-id:
@@ -34,12 +35,14 @@ runs:
         WORKERS: ${{ inputs.workers }}
       run: |
         set -euo pipefail
-        file="$(mktemp)"
-        trap 'rm -f "$file"' EXIT
-        # The list comes in on fd 3, so op and wrangler can't read it off stdin.
+        file="$(mktemp)"; body="$(mktemp)"
+        trap 'rm -f "$file" "$body"' EXIT
+        has_cf=""
+        if bunx --no-install cf --version > /dev/null 2>&1 < /dev/null; then has_cf=1; fi
+        # The list comes in on fd 3, so op, cf and wrangler can't read it off stdin.
         while IFS= read -r line <&3; do
           [ -n "${line// }" ] || continue
-          # shellcheck disable=SC2086 # a prefix, then wrangler flags
+          # shellcheck disable=SC2086 # a prefix, then flags
           set -- $line
           prefix="$1"; shift
           # --no-masking: op would otherwise rewrite the ::add-mask:: lines.
@@ -58,5 +61,19 @@ runs:
             continue
           fi
           echo "Syncing $prefix* as Worker secrets: $names"
+          if [ -n "$has_cf" ] && [ $# -eq 2 ] && [ "$1" = --name ]; then
+            # The request body the API takes, where wrangler takes a flat map.
+            node -e '
+              const fs = require("fs"), flat = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const secrets = Object.fromEntries(Object.entries(flat).map(([name, text]) => [name, { name, type: "secret_text", text }]));
+              fs.writeFileSync(process.argv[2], JSON.stringify({ secrets }));
+            ' "$file" "$body"
+            if out="$(bunx cf workers secrets bulk-edit --worker "$2" --file "$body" --quiet 2>&1)"; then
+              echo "Set with cf."
+              continue
+            fi
+            # 10007: no such Worker yet. Only wrangler can make a draft one to hold them.
+            if [[ "$out" != *"[10007]"* ]]; then echo "$out"; exit 1; fi
+          fi
           bunx wrangler secret bulk "$file" "$@"
         done 3<<< "$WORKERS"
