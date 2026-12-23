@@ -67,7 +67,7 @@ on:
         default: CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
       worker-secrets:
         description: >-
-          Optional, one Worker per line: a key prefix, then wrangler arguments
+          Optional, one Worker per line: a key prefix, then the Worker
           (e.g. "KITH_ --name kith"). Every <prefix><NAME> key becomes the
           Worker secret <NAME> before production deploys.
         type: string
