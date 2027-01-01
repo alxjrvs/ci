@@ -42,7 +42,7 @@ The build and deploy commands get `TARGET` (`production`, `staging` or `preview`
 
 ## Red-main alert
 
-[`notify-red.yml`](.github/workflows/notify-red.yml) posts one Slack message when a watched workflow goes red on main, and nothing when it passes. Copy [`examples/notify-red.yml`](examples/notify-red.yml) and list the workflows to watch. The webhook is `SLACK_ALERTS_WEBHOOK_URL` in the repo's 1Password Environment; without it the job warns and stays green.
+[`notify-red.yml`](.github/workflows/notify-red.yml) posts one Discord message when a watched workflow goes red on main, and nothing when it passes. Copy [`examples/notify-red.yml`](examples/notify-red.yml) and list the workflows to watch. The webhook is `SLACK_ALERTS_WEBHOOK_URL` in the repo's 1Password Environment, a Discord webhook with `/slack` on its end; without it the job warns and stays green.
 
 ## PR title
 

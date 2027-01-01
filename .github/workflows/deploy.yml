@@ -454,6 +454,8 @@ jobs:
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 -o /dev/null "$HEALTH_URL"
       - name: Tag the release
         if: needs.gate.outputs.mode == 'production' && inputs.release != ''
+        # The site is live by now: a failed tag must not stop the bot that ships after it.
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
           P: ${{ inputs.release }}
