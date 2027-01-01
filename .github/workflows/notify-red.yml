@@ -1,11 +1,11 @@
-# Reusable "Notify red": posts one Slack message when a watched workflow goes
+# Reusable "Notify red": posts one Discord message when a watched workflow goes
 # red on main, and nothing when it passes. Call it from a workflow that runs
-# on `workflow_run` (copy examples/notify-red.yml): GitHub's Slack app can't
-# filter by result, so it would post every green run too.
+# on `workflow_run` (copy examples/notify-red.yml).
 #
 # The webhook is SLACK_ALERTS_WEBHOOK_URL in the caller's 1Password
-# Environment. Without it, or without 1Password, the job warns and stays green:
-# a broken alert must not add a second red run.
+# Environment: a Discord webhook with /slack on its end, since the message is in
+# Slack's format, which Discord takes there. Without it, or without
+# 1Password, the job warns and stays green: a broken alert must not add a second red run.
 name: Notify red
 
 on:
@@ -16,14 +16,14 @@ on:
         type: string
         required: true
       webhook-key:
-        description: The Environment variable that holds the Slack incoming webhook URL.
+        description: The Environment variable that holds the Discord webhook URL, ending in /slack.
         type: string
         default: SLACK_ALERTS_WEBHOOK_URL
     secrets:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
-# The job reads the event, asks whether the commit is on main, and calls Slack.
+# The job reads the event, asks whether the commit is on main, and posts.
 permissions:
   contents: read
 
@@ -88,7 +88,7 @@ jobs:
             printf "WEBHOOK=%s\n" "$v" >> "$GITHUB_ENV"'; then
             echo "::warning title=Notify red::1Password didn't answer, so the webhook can't load."
           fi
-      - name: Post to Slack
+      - name: Post the alert
         if: steps.main.outputs.on == 'true'
         env:
           # Event fields reach the script as variables, never inline ${{ }}: a
@@ -106,7 +106,7 @@ jobs:
             exit 0
           fi
           # jq builds the JSON, so quotes and newlines can't break it, and
-          # escapes &, < and > as Slack's mrkdwn requires.
+          # escapes &, < and > as Slack's format requires.
           payload=$(jq -n \
             --arg repo "$GITHUB_REPOSITORY" --arg workflow "$WORKFLOW" \
             --arg conclusion "$CONCLUSION" --arg url "$RUN_URL" --arg sha "${SHA:0:7}" \
